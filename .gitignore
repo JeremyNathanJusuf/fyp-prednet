@@ -91,3 +91,12 @@ ENV/
 
 # Rope project settings
 .ropeproject
+
+
+# additional files/folders
+mnist_test_seq.npy
+mnist_finetune_results/
+mnist_results/
+model_data_keras2/
+kitti_data/
+kitti_results/

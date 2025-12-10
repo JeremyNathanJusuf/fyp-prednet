@@ -2,34 +2,40 @@ import os
 import numpy as np
 
 from keras import backend as K
-from keras.legacy.interfaces import generate_legacy_interface, recurrent_args_preprocessor
 from keras.models import model_from_json
 
-legacy_prednet_support = generate_legacy_interface(
-    allowed_positional_args=['stack_sizes', 'R_stack_sizes',
-                            'A_filt_sizes', 'Ahat_filt_sizes', 'R_filt_sizes'],
-    conversions=[('dim_ordering', 'data_format'),
-                 ('consume_less', 'implementation')],
-    value_conversions={'dim_ordering': {'tf': 'channels_last',
-                                        'th': 'channels_first',
-                                        'default': None},
-                        'consume_less': {'cpu': 0,
-                                        'mem': 1,
-                                        'gpu': 2}},
-    preprocessor=recurrent_args_preprocessor)
+
+def legacy_prednet_support(func):
+    """Decorator for backward compatibility with old argument names."""
+    def wrapper(*args, **kwargs):
+        # Handle old argument names
+        if 'dim_ordering' in kwargs:
+            dim_ordering = kwargs.pop('dim_ordering')
+            if dim_ordering == 'tf':
+                kwargs['data_format'] = 'channels_last'
+            elif dim_ordering == 'th':
+                kwargs['data_format'] = 'channels_first'
+        if 'consume_less' in kwargs:
+            consume_less = kwargs.pop('consume_less')
+            mapping = {'cpu': 0, 'mem': 1, 'gpu': 2}
+            kwargs['implementation'] = mapping.get(consume_less, 0)
+        # Remove any unsupported kwargs that might come from old model configs
+        unsupported = ['go_backwards', 'stateful', 'unroll', 'implementation', 
+                       'return_state', 'batch_input_shape', 'dtype']
+        for key in unsupported:
+            kwargs.pop(key, None)
+        return func(*args, **kwargs)
+    return wrapper
+
 
 # Convert old Keras (1.2) json models and weights to Keras 2.0
 def convert_model_to_keras2(old_json_file, old_weights_file, new_json_file, new_weights_file):
     from prednet import PredNet
-    # If using tensorflow, it doesn't allow you to load the old weights.
-    if K.backend() != 'theano':
-        os.environ['KERAS_BACKEND'] = backend
-        reload(K)
-
-    f = open(old_json_file, 'r')
-    json_string = f.read()
-    f.close()
-    model = model_from_json(json_string, custom_objects = {'PredNet': PredNet})
+    
+    with open(old_json_file, 'r') as f:
+        json_string = f.read()
+    
+    model = model_from_json(json_string, custom_objects={'PredNet': PredNet})
     model.load_weights(old_weights_file)
 
     weights = model.layers[1].get_weights()
